@@ -881,14 +881,24 @@ static void render_panel_rgba(void)
                              "Shortcuts: " HOST_MOD_NAME "+- / " HOST_MOD_NAME "+= music volume  |  " HOST_MOD_NAME "+Shift+M mute music",
                              12, false, argb32(255, 168, 188, 210));
         } else if (active_tab == TAB_CONTROLS) {
+#ifdef RT_IOS
+            draw_text_shadow(CONTENT_X + 16, CONTENT_Y + CONTENT_H - 30,
+                             "Touch: 2-finger pan/zoom, 2-finger tap or hold = RMB  |  Pencil: hover, double-tap = RMB",
+                             12, false, argb32(255, 168, 188, 210));
+#else
             draw_text_shadow(CONTENT_X + 16, CONTENT_Y + CONTENT_H - 30,
                              "Specialists: , Pioneers  |  . Geologists  |  / Thieves  |  M Priests  |  N Ships",
                              12, false, argb32(255, 168, 188, 210));
+#endif
         }
     }
 
     /* Footer note + Reset + Done buttons */
+#ifdef RT_IOS
+    const char *note = status_note[0] ? status_note : "Saved automatically  |  Tap Done or outside to close";
+#else
     const char *note = status_note[0] ? status_note : "Saved automatically  |  Press " HOST_MOD_NAME "+, anytime";
+#endif
     draw_text_shadow(22, 505, note, 12, false,
                      status_note[0] ? argb32(255, 245, 212, 118) : argb32(255, 164, 184, 206));
 
@@ -1023,6 +1033,9 @@ void options_ui_close(void)
     map_wheel_acc = 0.0f;
     hover_x = hover_y = -1;
     last_hover_id = 0;
+#ifdef RT_IOS
+    video_text_field(0, 0, 0, 0);
+#endif
     video_request_redraw();
 }
 
@@ -1231,6 +1244,14 @@ static bool handle_maps_click(int px, int py)
         video_request_redraw();
         return true;
     }
+
+#ifdef RT_IOS
+    /* Tapping the Maps search box on iPad opens the on-screen keyboard */
+    if (pt_in(px, py, MAP_SEARCH_X, MAP_BAR_Y, MAP_SEARCH_W, MAP_SEARCH_H)) {
+        video_text_field(MAP_SEARCH_X, MAP_BAR_Y, MAP_SEARCH_W, MAP_SEARCH_H);
+        return true;
+    }
+#endif
 
     /* Player count filter pills */
     int fx = MAP_SEARCH_X + MAP_SEARCH_W + 10;

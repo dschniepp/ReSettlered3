@@ -6,6 +6,13 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#define RT_IOS 1
+#endif
+#endif
+
 /* TinyCC on Windows (make tcc) and the hot module reach the program's own variables
  * only through dllimport; gcc links them directly into the program. */
 #if defined(_WIN32) && (defined(__TINYC__) || defined(S4R_HOT_MODULE))
@@ -14,8 +21,9 @@
 #define RT_DATA
 #endif
 
-#if __SIZEOF_POINTER__ == 4
-/* A 32-bit host has no room for the guest's 4 GiB: where it keeps each 64 KiB of them (mem.c) */
+#if __SIZEOF_POINTER__ == 4 || defined(RT_IOS)
+/* A 32-bit host (or iOS sandbox without 4 GiB contiguous VA reservation) keeps each
+ * 64 KiB guest page in a flat lookup table (mem.c). */
 extern uint8_t *rt_mem_pages[0x10000];
 static inline uint8_t *MEM_PTR(uint32_t a) { return rt_mem_pages[a >> 16] + (a & 0xffff); }
 #else

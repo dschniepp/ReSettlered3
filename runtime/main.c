@@ -10,6 +10,9 @@
 #include "host.h"
 #include "module.h"
 #include "rt.h"
+#ifdef RT_IOS
+#include "ios_bridge.h"
+#endif
 
 Options opt;
 static FILE *log_file;
@@ -189,6 +192,10 @@ bool android_move_log(const char *dir)
 void rt_restart(void)
 {
     rt_log("restarting");
+#ifdef RT_IOS
+    /* iOS apps cannot spawn child processes; save and exit cleanly */
+    exit(0);
+#else
     if (!opt.launched) {
         SDL_Process *p = SDL_CreateProcess((const char *const *)opt.argv, false);
         if (!p) {
@@ -199,6 +206,7 @@ void rt_restart(void)
         SDL_DestroyProcess(p);
     }
     exit(opt.launched ? RT_EXIT_RESTART : 0);
+#endif
 }
 
 static int run(int argc, char **argv)
@@ -206,6 +214,9 @@ static int run(int argc, char **argv)
     opt.argv = argv;
 #ifdef __ANDROID__
     android_init();
+#endif
+#ifdef RT_IOS
+    ios_init_runtime();
 #endif
     module_init(argc, argv);
     const char *log_path = NULL;
@@ -298,6 +309,12 @@ static int run(int argc, char **argv)
     if (!opt.user_dir && !opt.headless && android_data_folder(data_folder, sizeof data_folder))
         opt.user_dir = data_folder;
 #endif
+#ifdef RT_IOS
+    if (!opt.user_dir)
+        opt.user_dir = ios_default_user_dir();
+    if (!opt.game_dir)
+        opt.game_dir = ios_default_game_dir();
+#endif
     if (!opt.user_dir && !opt.headless)
         opt.user_dir = video_pref_path();
     /* the folder comes first: the log, the translation and the lock live in it */
@@ -361,5 +378,9 @@ int main(int argc, char **argv)
         argv[i] = utf8 ? utf8 : argv[i];
     }
 #endif // _WIN32
+#ifdef RT_IOS
+    /* On iOS/iPadOS, SDL_RunApp boots UIApplicationMain and invokes run() inside UIKit */
+    return SDL_RunApp(argc, argv, run, NULL);
+#endif
     return run(argc, argv);
 }

@@ -1,6 +1,6 @@
 # ReSettlered III
 
-A native macOS (Apple Silicon `arm64`) & Linux / Steam Deck static recompilation of **The Settlers III: Ultimate Collection (GOG 1.60)**, translating `S3.EXE` statically from x86 to C and running it against a native Win32 / DirectDraw / DirectSound / DirectInput / DirectPlay / SDL3 / OGG Vorbis / FFmpeg / FreeType runtime—no Wine, Rosetta, or virtual machine required.
+A native macOS (Apple Silicon `arm64`), **iPadOS (`arm64`)**, & Linux / Steam Deck static recompilation of **The Settlers III: Ultimate Collection (GOG 1.60)**, translating `S3.EXE` statically from x86 to C and running it against a native Win32 / DirectDraw / DirectSound / DirectInput / DirectPlay / SDL3 / OGG Vorbis / FFmpeg / FreeType runtime—no Wine, Rosetta, JIT, or virtual machine required.
 
 ![Widescreen Gameplay](docs/screenshots/gameplay-widescreen.png)
 
@@ -31,7 +31,7 @@ A native macOS (Apple Silicon `arm64`) & Linux / Steam Deck static recompilation
 
 ## Features
 
-- **Native Apple Silicon (`arm64`) `.app` & Linux / Steam Deck support**: Clickable macOS `.dmg` installer (zero Homebrew required), full-bleed macOS squircle icon extracted from your game files (`make app`), and one-command Linux / Steam Deck installer (`tools/install_linux.sh`).
+- **Native Apple Silicon (`arm64`) macOS, iPadOS & Linux / Steam Deck support**: Clickable macOS `.dmg` installer (zero Homebrew required), full-bleed macOS squircle icon extracted from your game files (`make app`), one-command Linux / Steam Deck installer (`tools/install_linux.sh`), and a zero-JIT native **iPadOS** build pipeline (`tools/build_ios_deps.sh` + `tools/build_ios.py`) with full Multi-Touch and **Apple Pencil** controls.
 - **Widescreen gameplay, smooth Map Zoom & pixel-art filters**: Expands the `1024×768` game mode horizontally to match your display aspect ratio (e.g., `1184×768` on MacBook displays, `1368×768` on 16:9, up to `1920×768`) while keeping the `216×768` sidebar pixel-perfect, plus smooth `100%`–`250%` map zoom (trackpad pinch, `Cmd+Wheel`, or `=` / `-` / `Cmd+0`), 4 scaling filters (`Sharp Pixel`, `Smooth`, real-time **`Crisp 2x (EPX)`**, `Nearest`), and an atmospheric stone-and-gold **Widescreen Menu Frame** around 4:3 menus and briefings.
 - **Crisp typography, clipped lists & optional in-game HUD**: FreeType bytecode-hinted anti-aliased rendering for menus and dialogs (with proper Win32 clip regions and UTF-8 map filename support), smooth mouse-wheel/trackpad scrolling on all scrollable lists, monochrome-hinted 1-bpp rendering for S3 HUD/tutorial text, and an optional subtle top-right **Compact In-Game HUD** (`L` to toggle) showing game clock, soldiers, idle carriers, speed/pause, and zoom.
 - **Built-in 6-tab Options & Community Map Browser**: Accessible from the **Options** button on the Main Menu or anytime (including in-game) via `Cmd+,` (`Ctrl+,` on Linux) — `Display`, `Audio`, `Controls`, `Gameplay`, `Modern`, and **`Maps`** (browse, search, filter by player count, and one-click install/remove 740+ community maps from [`settlers-united/s3-maps`](https://github.com/settlers-united/s3-maps) right inside the game). Changes apply live and persist automatically to `settings.ini`.
@@ -143,6 +143,40 @@ Install the build prerequisites (`sdl3`, `libvorbis`, `ffmpeg`, `freetype2`, `in
 ```
 
 This builds the native binary, installs `~/.local/bin/resettlered3`, and creates a desktop shortcut (`~/.local/share/applications/resettlered3.desktop`) that you can also add as a Non-Steam Game on Steam Deck. On Linux, desktop shortcuts use `Ctrl` instead of `Cmd` (e.g., `Ctrl+,` for Options, `Ctrl+S` for Quicksave) while keeping `Ctrl+1..9` unit control groups intact.
+
+### iPadOS (Build & Sideload from Source)
+
+Because ReSettlered III compiles `S3.EXE` statically to native `arm64` machine code, it needs **no JIT** and can be sideloaded directly onto an iPad using Xcode and a free Apple ID (Developer Mode enabled on the iPad).
+
+**Prerequisites (on macOS):** Full Xcode (signed into an Apple ID in **Xcode → Settings → Accounts**), `cmake`, `ninja`, and your extracted `game_data/` + translated `gen/` (produced by running `make` on macOS first).
+
+```sh
+# 1. Cross-compile static iOS arm64 deps (SDL3, OGG/Vorbis, FreeType, minimal FFmpeg) — cached in build/ios-deps/
+./tools/build_ios_deps.sh
+
+# 2. Build, sign, install, and launch onto your USB-connected iPad
+#    (use a unique reverse-DNS bundle ID for a free Personal Team)
+python3 tools/build_ios.py --bundle-id com.yourname.resettlered3 --deploy
+```
+
+- **First launch on iPad**: On a free Personal Team, iPadOS requires trusting your developer profile once under **Settings → General → VPN & Device Management**.
+- **Saves, Settings & Custom Maps**: Stored in **Files → On My iPad → ReSettlered III** (`Documents/ReSettlered3/`), directly accessible in the iPad Files app. Pass `--no-bundle-game-data` if you prefer to build a lightweight app and copy `game_data/` into `On My iPad → ReSettlered III/game_data/` via Files or Finder.
+- **In-Game Map Browser**: Uses native `NSURLSession` on iPadOS so browsing and installing all 740+ community maps in **Options → Maps** works right on the iPad.
+
+#### iPad Touch & Apple Pencil Controls
+
+| Input | Action |
+| --- | --- |
+| **Apple Pencil Hover** | Moves cursor live (shows building placement & tooltips without clicking) |
+| **Tap / Double-Tap** *(Touch or Pencil)* | Left-click / select all visible units of the same type |
+| **1-Finger or Pencil Drag on Map** | Box-select units (on the 216px left sidebar: direct click/drag) |
+| **Long-Press (~350 ms)** *(with radial ring)* | Right-click (send units / issue command / cancel placement) |
+| **2-Finger Drag / Pinch** | Smooth 1:1 map camera pan & pinch-to-zoom (`100%`–`250%`, sidebar stays fixed) |
+| **2-Finger Quick Tap** | Instant Right-click at midpoint |
+| **Pencil Gen 2 Double-Tap / Pro Squeeze** | Toggle **Order Mode (Right-Click)** ↔ **Select Mode (Left-Click)** |
+| **Top-Right Touch Dock** | `RMB` (hold for chord right-click with Pencil/finger, or tap to toggle), `2x`, `\|\|`, `Opt`, `Kb`, `<`/`>` collapse |
+| **1-Finger / Pencil Vertical Swipe** | Smooth list scrolling in Settlers III menus and **Options → Maps** |
+| **Hardware Keyboard / Mouse / Trackpad** | Works natively alongside Touch & Pencil |
 
 ---
 
@@ -257,9 +291,9 @@ All options below can be configured from the in-game **Options** menu (`Cmd+,`),
 ## Architecture Overview
 
 - **`recomp/` & `config/`**: Static x86-to-C translator (using Capstone) that lifts `S3.EXE` into generated C modules (`gen/`).
-- **`runtime/` & `runtime/win32/`**: Native macOS `arm64` & Linux runtime implementing Win32, cooperative guest threads, DirectDraw 7 (via SDL3, with Scale2x/EPX upscaling and widescreen menu framing), DirectSound / OGG Vorbis / FFmpeg AVI playback, DirectInput, FreeType GDI font rasterization, the 6-tab `Options` & Community Map Browser overlay (`options_ui.c`, `map_browser.c`), auto-detected multi-language registry (`advapi32.c`), and native DirectPlay 4A / DirectPlayLobby 2A LAN & Direct-IP multiplayer (`win32/dplay.c`).
+- **`runtime/` & `runtime/win32/`**: Native macOS `arm64`, iPadOS `arm64`, & Linux runtime implementing Win32, cooperative guest threads (including native ARM64 coroutine switching in `coro_arm64.S`), DirectDraw 7 (via SDL3, with Scale2x/EPX upscaling and widescreen menu framing), DirectSound / OGG Vorbis / FFmpeg AVI playback, DirectInput, FreeType GDI font rasterization, the 6-tab `Options` & Community Map Browser overlay (`options_ui.c`, `map_browser.c`), iPadOS UIKit/Apple Pencil/multi-touch support (`ios_bridge.m`, `ios_input.c`), auto-detected multi-language registry (`advapi32.c`), and native DirectPlay 4A / DirectPlayLobby 2A LAN & Direct-IP multiplayer (`win32/dplay.c`).
 - **`patches/`**: Optional gameplay, display, and macOS QoL patches (`widescreen.c`, `s3_qol.c`, `s3_modern.c`, `crt_fast.c`), all toggleable via `Options` (`Cmd+,`) or `settings.ini`.
-- **`installer/` & `tools/`**: Native SwiftUI macOS GUI setup wizard (`InstallerApp.swift`, `MakeInstallerIcon.swift`), self-contained dylib relocator & `.dmg` packager (`make_installer.py`, `bundle_dylibs.py`, `build_game.py`), `.app` packager with squircle icon extractor (`make_app.py`), and community map library installer (`install_maps.py`).
+- **`installer/` & `tools/`**: Native SwiftUI macOS GUI setup wizard (`InstallerApp.swift`, `MakeInstallerIcon.swift`), self-contained dylib relocator & `.dmg` packager (`make_installer.py`, `bundle_dylibs.py`, `build_game.py`), `.app` packager with squircle icon extractor (`make_app.py`), iPadOS cross-compile & sideloading scripts (`build_ios_deps.sh`, `build_ios.py`), and community map library installer (`install_maps.py`).
 
 ## What Works & Known Limitations
 

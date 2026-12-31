@@ -1,9 +1,12 @@
 /* host.h for Linux and macOS. */
 #define _GNU_SOURCE
 #ifdef __APPLE__
+#include <TargetConditionals.h>
+#if !TARGET_OS_IPHONE
 /* ucontext.h refuses to build without _XOPEN_SOURCE (it also puts the machine context
  * into ucontext_t); _DARWIN_C_SOURCE keeps the rest of the system's API visible */
 #define _XOPEN_SOURCE 700
+#endif
 #define _DARWIN_C_SOURCE
 #endif
 #include <dlfcn.h>
@@ -19,7 +22,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include <sys/ucontext.h>
+#elif !defined(__ANDROID__)
 #include <ucontext.h>
+#endif
 #include <sys/mman.h>
 #include <sys/utsname.h>
 #ifdef __ANDROID__
@@ -93,7 +100,7 @@ bool host_thread(void *(*fn)(void *), uint64_t stack_size)
 /* Coroutines are ucontext contexts with mmap'd stacks (deprecated on
  * macOS, but still working there). */
 struct HostCoro {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(RT_IOS)
     void *sp;
 #else
     ucontext_t ctx;
@@ -134,8 +141,8 @@ HostCoro *host_coro_new(void (*fn)(void *), void *arg, uint64_t stack_size)
     c->arg = arg;
     c->stack = stack;
     c->stack_size = stack_size;
-#ifdef __ANDROID__
-    /* Bionic has no makecontext. Match the saved frame in android/app/switch.S. */
+#if defined(__ANDROID__) || defined(RT_IOS)
+    /* Match the saved frame in runtime/coro_arm64.S (160 bytes = 20 uintptr_t). */
     uintptr_t *top = (uintptr_t *)((char *)stack + stack_size);
 #ifdef __aarch64__
     c->sp = top - 20;
@@ -158,7 +165,7 @@ void host_coro_switch(HostCoro *to)
 {
     HostCoro *from = coro_current;
     coro_current = to;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(RT_IOS)
     extern void s4r_switch(void **save, void *next);
     s4r_switch(&from->sp, to->sp);
 #else
@@ -238,6 +245,7 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
         _exit(2);
     in_fault = 1;
     uint64_t a = (uint64_t)(uintptr_t)si->si_addr;
+#ifdef MEMBASE
     bool guest = a >= MEMBASE && a < MEMBASE + 0x100000000ULL;
     fault_text("[fatal] ");
     fault_text(guest ? "guest memory fault" : "host fault");
@@ -245,6 +253,12 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
     fault_uint((unsigned)sig);
     fault_text(guest ? ") at guest address 0x" : ") at 0x");
     fault_hex(guest ? a - MEMBASE : a);
+#else
+    fault_text("[fatal] host fault (signal ");
+    fault_uint((unsigned)sig);
+    fault_text(") at 0x");
+    fault_hex(a);
+#endif
     fault_text(", code at 0x");
     fault_hex(pc);
     fault_text("\n");

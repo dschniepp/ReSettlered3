@@ -27,7 +27,11 @@
 #define TEB_ADDR 0x7ffde000u
 #define PEB_ADDR 0x7ffdf000u
 #define REGION_LO 0x40000000u           /* VirtualAlloc and the heaps */
+#ifdef RT_IOS
+#define REGION_HI 0x60000000u           /* 512 MiB arena fits comfortably in iOS VA space */
+#else
 #define REGION_HI 0x78000000u
+#endif
 #define NATIVE_LO 0xfff00000u           /* magic addresses of native functions */
 #define NATIVE_SLOT 4u
 #define NATIVE_MAX ((0u - NATIVE_LO) / NATIVE_SLOT)
@@ -386,6 +390,12 @@ void video_apply_menu_backdrop(void);
 void video_set_hud_stats(const char *text);
 void video_redraw(void);
 void video_request_redraw(void);
+void video_host_to_guest_xy(int hx, int hy, int *gx, int *gy);
+void video_add_pan_delta(float dx, float dy);
+void video_add_zoom_delta(float delta);
+bool video_is_in_game_map(void);
+void video_dispatch_click_hook(int button, bool down, int gx, int gy);
+bool video_dispatch_key_hook(int scancode, uint16_t mod, bool down);
 void widescreen_refresh(void);
 /* In-game / main-menu Options modal overlay (options_ui.c) */
 void options_ui_open(void);

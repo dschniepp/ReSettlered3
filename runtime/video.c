@@ -9,6 +9,9 @@
 #include "mod.h"
 #include "patchlist.h"
 #include "rt.h"
+#ifdef RT_IOS
+#include "ios_bridge.h"
+#endif
 
 static SDL_Window *window;
 static SDL_Renderer *renderer;
@@ -343,9 +346,43 @@ static bool chosen_size(int *w, int *h)
 
 /* The chosen display_mode; unset, the window keeps the size it opened with. A chosen size
  * holds for the 800x600 menus too, scaled into it, so the screen and the window stay put. */
+void video_host_to_guest_xy(int hx, int hy, int *gx, int *gy)
+{
+    host_to_guest_xy(hx, hy, gx, gy);
+}
+
+void video_add_pan_delta(float dx, float dy)
+{
+    pan_acc_x += dx;
+    pan_acc_y += dy;
+}
+
+void video_add_zoom_delta(float delta)
+{
+    pinch_zoom_acc += delta;
+}
+
+bool video_is_in_game_map(void)
+{
+    return in_game_map;
+}
+
+void video_dispatch_click_hook(int button, bool down, int gx, int gy)
+{
+    if (click_hook && button >= 0)
+        click_hook(button, down, gx, gy);
+}
+
+bool video_dispatch_key_hook(int scancode, uint16_t mod, bool down)
+{
+    return key_hook && key_hook(scancode, mod, down);
+}
+
 static void show_as_chosen(int w, int h)
 {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(RT_IOS)
+    (void)w;
+    (void)h;
     return;
 #endif
     int how = settings_get(SET_DISPLAY_MODE, -1);
@@ -451,6 +488,24 @@ bool video_desktop_size(int *w, int *h)
         return true;
     }
 #endif
+#ifdef RT_IOS
+    if (window) {
+        int ow = 0, oh = 0;
+        if (SDL_GetWindowSizeInPixels(window, &ow, &oh) && ow > 0 && oh > 0) {
+            int l = 0, t = 0, r = 0, b = 0;
+            ios_safe_area_insets(window, &l, &t, &r, &b);
+            ow -= (l + r);
+            if (ow < oh) {
+                int tmp = ow; ow = oh; oh = tmp;
+            }
+            if (ow > 0 && oh > 0) {
+                *w = ow;
+                *h = oh;
+                return true;
+            }
+        }
+    }
+#endif
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
         if (opt.headless || !SDL_InitSubSystem(SDL_INIT_VIDEO))
             return false;
@@ -460,6 +515,11 @@ bool video_desktop_size(int *w, int *h)
         return false;
     *w = m->w;
     *h = m->h;
+#ifdef RT_IOS
+    if (*w < *h) {
+        int tmp = *w; *w = *h; *h = tmp;
+    }
+#endif
     return true;
 }
 
@@ -483,7 +543,7 @@ bool video_game_size(int *w, int *h)
 
 bool video_has_window_modes(void)
 {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(RT_IOS)
     return false;
 #else
     return true;
@@ -545,6 +605,15 @@ void video_set_mode(int w, int h)
     if (!window) {
         SDL_SetHint(SDL_HINT_APP_NAME, "ReSettlered III");
         SDL_SetHint(SDL_HINT_APP_ID, "resettlered3");
+#ifdef RT_IOS
+        /* Use native SDL_EVENT_FINGER_* and SDL_EVENT_PEN_* instead of synthetic mouse events,
+         * keeping real hardware mice/trackpads separate and Apple Pencil hover crisp. */
+        SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+        SDL_SetHint(SDL_HINT_PEN_MOUSE_EVENTS, "0");
+        SDL_SetHint(SDL_HINT_PEN_TOUCH_EVENTS, "0");
+        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+        SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
+#endif
         if (!SDL_Init(SDL_INIT_VIDEO))
             fatal("SDL_Init: %s", SDL_GetError());
         SDL_DisplayID display = window_display();
@@ -557,6 +626,10 @@ void video_set_mode(int w, int h)
         SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, h * s);
 #ifdef __ANDROID__
         SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, true);
+#elif defined(RT_IOS)
+        SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, true);
+        SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+        SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_METAL_BOOLEAN, true);
 #else
         SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
         SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
@@ -565,7 +638,11 @@ void video_set_mode(int w, int h)
         SDL_DestroyProperties(p);
         if (!window)
             fatal("SDL window: %s", SDL_GetError());
-#ifndef __ANDROID__
+#ifdef RT_IOS
+        ios_configure_window(window);
+        ios_input_init();
+#endif
+#if !defined(__ANDROID__) && !defined(RT_IOS)
         video_window_icon(window);
 #endif
         /* Settlers III is pure 2D DirectDraw: use SDL's native 2D renderer directly. */
@@ -584,9 +661,9 @@ void video_set_mode(int w, int h)
         video_show_cursor(cursor_shown);
         if (title_suffix[0])
             video_set_title_suffix(title_suffix);
-        /* WM_CHAR for typed text (player names, chat); on Android only while a field has the
+        /* WM_CHAR for typed text (player names, chat); on Android/iOS only while a field has the
          * focus (video_text_field), as the screen keyboard covers the game */
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(RT_IOS)
         SDL_StartTextInput(window);
 #endif
     }
@@ -681,6 +758,13 @@ static void fit_frame(bool again)
     int cut[4] = {0}, ow = 0, oh = 0;
 #ifdef __ANDROID__
     android_cutout(&cut[0], &cut[1], &cut[2], &cut[3]);
+    SDL_GetWindowSizeInPixels(window, &ow, &oh);
+#elif defined(RT_IOS)
+    ios_safe_area_insets(window, &cut[0], &cut[1], &cut[2], &cut[3]);
+    /* Keep iPad landscape edge-to-edge vertically (home indicator auto-hides); preserve
+     * horizontal notch/Dynamic Island safe areas if present. */
+    cut[1] = 0;
+    cut[3] = 0;
     SDL_GetWindowSizeInPixels(window, &ow, &oh);
 #endif
     int now[8] = {mode_w, mode_h, ow, oh, cut[0], cut[1], cut[2], cut[3]};
@@ -1024,6 +1108,9 @@ static void present(void)
     hud_bar_draw();
     stats_draw();
     toast_draw();
+#ifdef RT_IOS
+    ios_input_draw_hud(window, renderer, mode_w, mode_h, pad.x, pad.y);
+#endif
     options_ui_render(renderer, mode_w, mode_h);
     uint64_t t0 = host_time_us();
     SDL_RenderPresent(renderer);
@@ -1589,12 +1676,16 @@ void video_text_field(int x, int y, int w, int h)
     if (had != (w > 0))
         DEBUG("text field %s at %d,%d %dx%d", w > 0 ? "focused" : "left", x, y, w, h);
     text_field = (SDL_Rect){x, y, w, h};
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(RT_IOS)
     if (window && had != (w > 0)) {
+#ifdef RT_IOS
+        ios_set_keyboard_visible(window, w > 0);
+#else
         if (w > 0)
             SDL_StartTextInput(window);
         else
             SDL_StopTextInput(window);
+#endif
     }
 #endif
 }
@@ -1606,6 +1697,9 @@ void video_pump(void)
     winmm_poll();
     mci_media_tick();
     options_ui_tick();
+#ifdef RT_IOS
+    ios_input_tick(window, mode_w, mode_h);
+#endif
     run_clicks();
     run_typings();
     window_scroll_keys();
@@ -1620,16 +1714,41 @@ void video_pump(void)
              e.button.which == SDL_TOUCH_MOUSEID))
             continue;
 #endif
+#ifdef RT_IOS
+        if (ios_input_handle_event(&e, window, renderer, mode_w, mode_h, pad.x, pad.y, lift))
+            continue;
+        if ((e.type == SDL_EVENT_MOUSE_MOTION &&
+             (e.motion.which == SDL_TOUCH_MOUSEID || e.motion.which == SDL_PEN_MOUSEID)) ||
+            ((e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+             (e.button.which == SDL_TOUCH_MOUSEID || e.button.which == SDL_PEN_MOUSEID)))
+            continue;
+#endif
         switch (e.type) {
+#ifdef RT_IOS
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+            ios_input_cancel();
+            audio_set_muted(true);
+            qol_on_focus(false);
+            break;
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+            audio_set_muted(false);
+            qol_on_focus(true);
+            fit_frame(true);
+            redraw_pending = true;
+            break;
+#endif
         case SDL_EVENT_WINDOW_EXPOSED:
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            fit_frame(false);
             redraw_pending = true;
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
 #ifdef __ANDROID__
             android_cancel_touch();
             android_hud_cancel();
+#elif defined(RT_IOS)
+            ios_input_cancel();
 #endif
             di_rel_x = di_rel_y = 0.0f;
             if (patch_on(P_MUTE_UNFOCUSED))

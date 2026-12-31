@@ -7,7 +7,11 @@
 #include "rt.h"
 
 #define MAX_THREADS 32
+#ifdef RT_IOS
+#define HOST_STACK (8u << 20)   /* compact coroutine stack for iOS VA limits */
+#else
 #define HOST_STACK (64u << 20)  /* reserved per guest thread; the C stack of deep guest call chains */
+#endif
 #define TIMESLICE_US 4000
 
 typedef struct {

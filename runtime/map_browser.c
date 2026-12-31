@@ -15,6 +15,9 @@
 
 #include "../recomp/recomp.h"
 #include "rt.h"
+#ifdef RT_IOS
+#include "ios_bridge.h"
+#endif
 
 #define MAP_REPO "settlers-united/s3-maps"
 #define MAP_API_TREE "https://api.github.com/repos/" MAP_REPO "/git/trees/HEAD?recursive=1"
@@ -135,9 +138,12 @@ static void refresh_installed_flags_locked(void)
     }
 }
 
-/* Safe fork+execvp curl helper: captures response body into malloc'd buffer (max_bytes). */
+/* Safe fork+execvp curl helper (or NSURLSession on iOS): captures response body into malloc'd buffer. */
 static uint8_t *curl_fetch_memory(const char *url, int timeout_sec, size_t max_bytes, size_t *out_len)
 {
+#ifdef RT_IOS
+    return ios_http_get_memory(url, timeout_sec, max_bytes, out_len);
+#else
     *out_len = 0;
     int fds[2];
     if (pipe(fds) != 0)
@@ -217,10 +223,14 @@ static uint8_t *curl_fetch_memory(const char *url, int timeout_sec, size_t max_b
     buf[len] = 0;
     *out_len = len;
     return buf;
+#endif
 }
 
 static bool curl_download_file(const char *url, const char *dest_path, int timeout_sec)
 {
+#ifdef RT_IOS
+    return ios_http_download_file(url, dest_path, timeout_sec);
+#else
     char tmp_path[VFS_HOST_MAX];
     snprintf(tmp_path, sizeof tmp_path, "%s.tmp.%d", dest_path, (int)getpid());
     char tbuf[16];
@@ -265,6 +275,7 @@ static bool curl_download_file(const char *url, const char *dest_path, int timeo
         return false;
     }
     return true;
+#endif
 }
 
 static void url_encode_path(const char *in, char *out, size_t out_sz)
